@@ -72,13 +72,17 @@
 ```
 
 - 気づき・疑問：
+  - ログイン前に API を直接呼ぶと `HTTP/2 401` が返り、Lambda まで届かずに API Gateway の Cognito オーソライザーで止まることが分かった。Lambda のコードに認証の処理を書かなくても、入口で守れる
+  - 画面からの質問（FF6 について）は、ログの `stopReason` が `max_tokens`・出力 512 トークンで、回答が途中で切れていた。エラーにはならないので、切れたかどうかはログの `stopReason` で確かめるのが確実（実装で `maxTokens` を扱うきっかけになった）
+  - 同じ回答には、事実と違う内容が自信のある書き方で含まれていた（ディレクターを田中弘一としている（実際は北瀬佳範・伊藤裕之）、エドガーとマッシュ（英語名 Sabin）の姓が違う（正しくはフィガロ）、スーパーファミコン版に FMV があるとしている、幻獣を「エスピール」と書いている、など）。デプロイがうまくいっても、回答の正しさは別に確かめる必要がある
+  - 疑問：plan で 36 個のリソースが作られると分かっても、どれが料金に効くのか（CloudFront・API Gateway・Lambda・Bedrock など）は plan からは読めない。費用の見積もりを plan と一緒に出す方法はあるか
 
 ## 宿題
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
 - どこまで進んだか：発展2
-- やったこと：Codespaces ではなく手元の WSL に Terraform 1.17.2 と AWS CLI v2 を入れ、演習の STEP 1〜5（SSO ログイン → state 用バケット作成 → plan → apply → 画面からの質問・401 の確認・ログの確認）を行った。続けて `terraform state list` で構成を確かめ、ログの `usage` から月額を試算した。
+- やったこと：Codespaces ではなく手元の WSL に Terraform 1.17.2 と AWS CLI v2 を入れ、演習の STEP 1〜5（SSO ログイン → state 用バケット作成 → plan → apply → 画面からの質問・401 の確認・ログの確認）を行った。続けて `terraform state list` で構成を確かめ、ログの `usage` から月額を試算した。実装では `maxTokens` を 512 → 1024 に変えて前後を比べて戻し、発展1 では接続先を Gemini API に変えて（キーは Secrets Manager）記録してから戻し、発展2 ではエイリアス `live` で Blue/Green（カナリア 10%・切り替え・切り戻し・Terraform を通さない切り戻し）を行い、続けて同じ流れを AI に承認を挟んで行わせた。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
   - **動作**（Lambda のログより。時刻は UTC）
 
@@ -119,9 +123,13 @@
     - **推論の月額 ≒ $3.07**
     - 前提と注意：会話を長く続けると、履歴が入力に積み上がり入力トークンが増える。Lambda・API Gateway・CloudFront・S3・CloudWatch Logs・state 用 S3 の料金は含めていない
 - AI ツールを使った箇所と、自分で確かめた範囲：
-  - AI（Claude Code）を使った箇所：Terraform・AWS CLI の導入、SSO のプロファイル作成、STEP 2〜5 のコマンド実行（plan・apply は内容を確認したうえで指示）、ログと `terraform state list` の取得、answer.md の記録の下書き（表の作成と月額の計算）。実装では、変更対象の候補の提示、`maxTokens` の変更・plan・apply・`aws lambda invoke` による前後比較・`git restore` での戻し・再適用、記録の下書き。発展1 では、Gemini API の最小リクエストの確認、Secrets Manager へのキーの保存（キーは `.env` から読み、表示していない）、`index.py`・`lambda.tf` の変更・plan・apply・`aws lambda invoke` での確認、記録の下書き。発展2 の 2-1 では、エイリアス化の 4 ファイルの変更、`terraform.tfvars` の変更、各段階の plan・apply（apply は毎回内容を確認したうえで指示）、30 回の呼び出しとログの集計、切り戻しの時間の測定、`update-alias` によるずれの再現、記録の下書き。判断の基準も、依頼して AI が書いた
-  - 自分で行った・確かめた範囲：
+  - AI（Claude Code）を使った箇所：Terraform・AWS CLI の導入、SSO のプロファイル作成、STEP 2〜5 のコマンド実行（plan・apply は内容を確認したうえで指示）、ログと `terraform state list` の取得、answer.md の記録の下書き（表の作成と月額の計算）。実装では、変更対象の候補の提示、`maxTokens` の変更・plan・apply・`aws lambda invoke` による前後比較・`git restore` での戻し・再適用、記録の下書き。発展1 では、Gemini API の最小リクエストの確認、Secrets Manager へのキーの保存（キーは `.env` から読み、表示していない）、`index.py`・`lambda.tf` の変更・plan・apply・`aws lambda invoke` での確認、記録の下書き。発展2 の 2-1 では、エイリアス化の 4 ファイルの変更、`terraform.tfvars` の変更、各段階の plan・apply（apply は毎回内容を確認したうえで指示）、30 回の呼び出しとログの集計、切り戻しの時間の測定、`update-alias` によるずれの再現、記録の下書き。判断の基準も、依頼して AI が書いた。2-2 では AI が problem.md の例を指示として使い、3 か所で報告・承認を挟んで実行した。提出前の空欄（気づき・疑問、自分で行った範囲、2-1 の理由、2-2 の考察、片付けの状況）も、依頼して AI が下書きした
+  - 自分で行った・確かめた範囲：作業環境（Codespaces ではなく WSL）と進め方の選択、SSO ログインのブラウザでの承認（「Allow access」）、`terraform.tfvars` の `allowed_emails` の記入、STEP 5 の画面からの質問、各段階の plan の内容を読んだうえでの apply の指示、実装で変える対象（`maxTokens`）の選択、発展2 の切り替え・切り戻しの判断と、2-2 の ①〜③ の承認、ずれを実物に合わせるという判断、片付けを後に回す判断。answer.md の各欄は AI が下書きし、内容を読んで確かめた
 - 気づき・疑問：
+  - 「200 が返る＝正常」ではない場面が何度もあった。実装の `max_tokens`、発展1 の Gemini の `MAX_TOKENS`、発展2 の 2-2 の Green は、どれもエラーにならずに途中で切れた回答を返していた。ログの `stopReason`・`finishReason` や回答の中身まで見る確かめ方を、最初から決めておく必要がある
+  - 発展1 で、Gemini は無効な API キーに 401 ではなく 400 を返した。状態コードの意味は API ごとに違うので、本文のメッセージまで見ないと原因を取り違える
+  - 発展2 で、Terraform での切り戻しは約 28 秒、AWS CLI の `update-alias` は 1.4 秒だった。速さだけなら CLI だが、コードとのずれが残り、次の apply で黙って取り消される。速さと記録の残り方のどちらを取るかを、事前に決めておく必要がある
+  - 疑問：カナリアの 10% は、30 回では Green が 2〜6 件と少なく、判断に十分な件数を集めるには呼び出しを増やす必要があった。実際の利用者の流れでは、どのくらいの件数・時間で判断するのが普通なのか
 
 ### 実装 の記録
 
@@ -233,12 +241,13 @@ Plan: 0 to add, 1 to change, 0 to destroy.
 
   - Green の最初の 1 件はコールドスタート（`Duration` 2561 ms、`Init Duration` あり）なので、比較から除いた。Blue は直前の確認で起動済みで、コールドスタートはなかった
   - Green の回答は 6 件とも「Hello! How can I assist you today? …」で、質問に沿い、途中で切れていない。Blue より短め（出力トークンが少ない）
-- 2-1 切り替えたか、切り戻したか、その理由：
+- 2-1 切り替えたか、切り戻したか、その理由：切り替えた（バージョン 2 へ）。カナリアの結果が、事前に決めた基準をすべて満たしたため（Green のエラー 0 件、応答時間の中央値 389 ms は Blue の 532 ms の 2 倍以下、6 件とも `end_turn` で回答が質問に沿い途中で切れていない、ログの `Using model:` でモデルの違いを確かめられた、Green が 3 件以上）。ただし質問は `Hello` だけなので、回答の質（micro が lite より短い）までは確かめられていない。切り替えのあと、手順 6 として Terraform でバージョン 1 に切り戻した
 - 2-1 切り戻しにかかった時間：約 28 秒（`terraform plan -out=day7.tfplan` から `terraform apply day7.tfplan` の完了までを測定して 27.9 秒。plan の最後の行が確認済みのものと同じときだけ apply するようにして測った）。古いバージョン 1 が残っているので、作り直しはなく、エイリアスの向き先を変えるだけで済んだ
 - 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
   - `aws lambda update-alias --function-name simplechat-chat --name live --function-version 2` で、エイリアスを直接バージョン 2 に向けた（1.4 秒で完了。直後の呼び出しは `ExecutedVersion: 2`・200）
   - そのあとの `terraform plan`：`Plan: 0 to add, 1 to change, 0 to destroy.`（`aws_lambda_alias.live` の `function_version = "2" -> "1"`）。コード（`stable_version = "1"`）と実物（バージョン 2）のずれが、「コードに戻す変更」として出た。「Objects have changed outside of Terraform」の注意は出ず、plan だけ見ると普通の変更と区別がつかない
   - そろえ方：実物に合わせた。`terraform.tfvars` を `stable_version = "2"` に直して `terraform plan` → `No changes. Your infrastructure matches the configuration.`（apply はしていない。利用者に届くのはバージョン 2・`us.amazon.nova-micro-v1:0` のまま）
+  - 実物に合わせた理由：緊急で CLI から切り戻したときは、その操作が「いま正しい状態」を表している。コードに合わせて apply すると、緊急の対応を黙って取り消すことになり、しかも plan には「外で変更された」という注意が出ないので、気づかずに apply されるおそれがある。そこで、まずコード（`terraform.tfvars`）を実物に合わせてずれをなくし、コードを正しい記録に戻した。バージョン 2 はカナリアの基準を満たしていたので、利用者に届けても問題がないことも理由の 1 つ
 - 2-2 使った AI と、指示（貼り付け）：Claude Code（VS Code の拡張機能。コマンドの実行の前に確認を求める設定で、自動承認は使っていない）。指示は「2-2 お願いします」と依頼し、AI が problem.md の「AI への指示の例」をそのまま指示として使った（Green の変更と判断の基準は例のまま。2-1 とは違うもの）
 
 ```text
@@ -266,12 +275,19 @@ Green の変更：index.py の maxTokens を 16 にする（わざと小さく�
   - 適用の結果：`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`。エイリアスは `FunctionVersion: 2`・`RoutingConfig: null`。30 回呼んで、30 回ともバージョン 2・200、ログの `stopReason` は 30 件とも `end_turn`
   - 完了のあと：`git restore simplechat/lambda/index.py` で `maxTokens` を 512 に戻し、`Plan: 0 to add, 1 to change, 0 to destroy.`（`aws_lambda_function.chat` の `source_code_hash` が 発展2 の前の値 `brxEaw…` に戻る。エイリアスは変わらない）→ `Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`。新しいバージョンは `4`。エイリアスは `FunctionVersion: 2`・`RoutingConfig: null` のままで、利用者に届くのはバージョン 2。そのあとの `terraform plan` は `No changes.`
 - 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+  - 3 か所とも、AI は止まって報告し、「承認」まで先に進まなかった。apply には承認した plan のファイルだけを渡し、`-auto-approve`・`destroy`・`state` のコマンドは使わなかった。報告にアカウント ID は書かれなかった
+  - ルールとの関係で気になった点：
+    - 指示文は自分で書かず、AI が problem.md の例をそのまま使った。問題文では Green の変更と基準を自分で書き換えることになっていたので、ここは自分の手順の不足
+    - ② の前に、Green が 2 件と少なかったため、AI が承認を取らずに 30 回を追加で呼んだ。problem.md の手順 4 にしたがったもので害はないが、「想定と違えば止めて質問する」のルールからすると、止まって聞くべき場面だったとも言える
+    - 実行先の確認で `aws sts get-caller-identity` を実行した（出力は表示せず、一致するかだけを報告）
+  - AI は、エラー件数だけでなくログの `stopReason` と回答の中身まで見て切り戻しを提案した（problem.md の注意で心配されていた「回数とエラーだけを数える」誤りは起きなかった）。ただ、それを確かめられたのは、報告に表と回答の例があったから。人は、報告の結論ではなく、表と出力そのものを見て判断する必要がある
+  - 2-1 との違い：2-1 も AI（Claude Code）が実行し、自分は plan を読んで apply を指示する役だったため、手を動かす量の違いは小さかった。違いは、2-2 では「どこで止まるか」と「何を報告するか」が事前に決まっていて、判断の材料（表・基準との照合・提案）がそろった形で届いたこと。一方で、2-1 では判断の基準を自分で決めるはずが AI に書かせてしまい、2-2 では指示文も例のままだった。AI に任せるほど、基準と指示を人が自分で決めることが大事になると感じた
 
 ## 片付け
 
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
+- 片付けの状況：後で行う（予定の時期：提出のあと、2026 年 12 月中。片付けたらこの欄を書き直して push する）
 - `terraform destroy` の最後の行：
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
